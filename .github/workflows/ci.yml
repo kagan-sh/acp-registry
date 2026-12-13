@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Tests
+        run: npm test
+
+  check:
+    name: kg plugin check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KAGAN_VERSION: 0.24.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get kagan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-0 libxkbcommon-x11-0 xvfb
+          curl -fsSLo "$RUNNER_TEMP/kagan.deb" \
+            "https://github.com/kagan-sh/kagan/releases/download/v${KAGAN_VERSION}/kagan_${KAGAN_VERSION}_amd64.deb"
+          dpkg-deb -x "$RUNNER_TEMP/kagan.deb" "$RUNNER_TEMP/kagan"
+      - name: Check the plugin
+        env:
+          KG_DATA_DIR: ${{ runner.temp }}/kagan-data
+        run: >-
+          xvfb-run -a sh -c '"$0" plugin check .; code=$?; "$0" window quit; exit $code'
+          "$RUNNER_TEMP/kagan/usr/bin/kg"

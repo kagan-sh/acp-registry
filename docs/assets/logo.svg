@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="ACP Registry">
+  <rect width="128" height="128" rx="28" fill="#1c1f27" />
+  <rect x="22" y="24" width="84" height="80" rx="12" fill="#262a34" />
+  <g fill="#f4f1e8" opacity=".92">
+    <rect x="34" y="40" width="40" height="7" rx="3.5" />
+    <rect x="34" y="60" width="52" height="7" rx="3.5" />
+    <rect x="34" y="80" width="32" height="7" rx="3.5" />
+  </g>
+  <circle cx="88" cy="43.5" r="7" fill="#ec8c61" />
+  <circle cx="88" cy="83.5" r="7" fill="#ec8c61" opacity=".35" />
+  <circle cx="88" cy="83.5" r="3.5" fill="#ec8c61" />
+</svg>
