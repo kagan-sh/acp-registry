@@ -1,0 +1,34 @@
+{
+  "id": "dev.kagan.acp-registry",
+  "name": "ACP Registry",
+  "version": "0.1.0",
+  "kagan": ">=0.24.0",
+  "entry": "main.js",
+  "icon": "icon.svg",
+  "powers": {
+    "fetch": [
+      { "host": "cdn.agentclientprotocol.com", "methods": ["GET"] }
+    ],
+    "areas": ["programs"],
+    "openUrl": true
+  },
+  "commands": [
+    { "id": "open", "title": "ACP Registry: Browse agents", "when": "always" },
+    { "id": "refresh", "title": "ACP Registry: Refresh agent list", "when": "always" }
+  ],
+  "cli": [
+    {
+      "name": "acp-registry",
+      "commands": [
+        { "name": "list", "usage": "list [--refresh]" },
+        { "name": "add", "usage": "add <agent-id>" },
+        { "name": "remove", "usage": "remove <agent-id>" }
+      ]
+    }
+  ],
+  "ui": {
+    "panels": [
+      { "id": "registry", "title": "ACP Registry", "view": "RegistryPanel", "placement": "center" }
+    ]
+  }
+}
