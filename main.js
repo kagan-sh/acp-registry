@@ -57,6 +57,9 @@ function notify() {
     try {
       fn();
     } catch (error) {
+      // A closed panel's cx.notify() throws; drop it so one dead view cannot
+      // log on every future refresh.
+      watchers.splice(watchers.indexOf(fn), 1);
       log('error', error instanceof Error ? error.message : String(error));
     }
   }
@@ -66,14 +69,37 @@ async function refreshPrograms() {
   catalog.programs = await listPrograms();
 }
 
+/** In-flight catalog load shared by concurrent callers. */
+let inflight = null;
+/** A refresh asked for while a load was running; reruns once it lands. */
+let refreshQueued = false;
+
 /**
  * Load the catalog: cache first (stale-while-revalidate), network when stale
- * or forced. Never throws; the panel shows the error instead.
+ * or forced. Never throws; the panel shows the error instead. Concurrent
+ * callers share one load instead of returning early with an empty catalog.
  * @param {{ refresh?: boolean }} [options]
  */
 export async function ensureCatalog(options = {}) {
-  if (catalog.loading) return;
-  if (catalog.agents.length > 0 && !options.refresh && isFresh({ fetchedAt: catalog.fetchedAt })) {
+  if (inflight) {
+    if (options.refresh) refreshQueued = true;
+    return inflight;
+  }
+  inflight = loadCatalog(!!options.refresh);
+  try {
+    await inflight;
+  } finally {
+    inflight = null;
+    if (refreshQueued) {
+      refreshQueued = false;
+      await ensureCatalog({ refresh: true });
+    }
+  }
+}
+
+/** @param {boolean} refresh */
+async function loadCatalog(refresh) {
+  if (catalog.agents.length > 0 && !refresh && isFresh({ fetchedAt: catalog.fetchedAt })) {
     return;
   }
   catalog.loading = true;
@@ -88,7 +114,7 @@ export async function ensureCatalog(options = {}) {
       catalog.etag = cached.etag;
       notify();
     }
-    if (!options.refresh && isFresh(cached)) return;
+    if (!refresh && isFresh(cached)) return;
     const headers = cached?.etag ? { 'If-None-Match': cached.etag } : {};
     const response = await fetch(REGISTRY_URL, { headers });
     if (response.status === 304 && cached) {
@@ -154,7 +180,11 @@ export async function addAgent(id) {
       log('warn', `icon for ${id} skipped: ${error instanceof Error ? error.message : error}`);
     }
   }
-  await saveProgram({ name: agent.name, line: picked.line, acp: true, icon });
+  if (icon) {
+    await saveProgram({ name: agent.name, line: picked.line, acp: true, icon });
+  } else {
+    await saveProgram({ name: agent.name, line: picked.line, acp: true });
+  }
   await refreshPrograms();
   notify();
   return `Added ${agent.name} (${picked.runner}).${icon ? '' : ' No icon; using the letter mark.'}`;
@@ -293,6 +323,22 @@ function statusTag(status) {
   return new Tag().variant(variant).child(status);
 }
 
+/**
+ * v1 installs nothing from archives; an Add button for a binary agent only
+ * makes sense when its command already resolves on PATH (via programs.list).
+ * @param {Agent} agent
+ * @returns {boolean}
+ */
+function binaryOnPath(agent) {
+  const cmd = agent.distribution?.binary?.cmd;
+  if (!cmd) return false;
+  const base = String(cmd).split(/[\\/]/).pop();
+  if (!base) return false;
+  return catalog.programs.some(
+    (entry) => entry.installed && String(entry.command).split(/[\\/]/).pop() === base,
+  );
+}
+
 export class RegistryPanel extends View {
   /** @param {import('gpui-shell').Props | undefined} _props @param {import('gpui-kit').AsyncContext} cx */
   init(_props, cx) {
@@ -300,6 +346,10 @@ export class RegistryPanel extends View {
     this.query = '';
     this.runner = 'all';
     this.sync = () => cx.notify();
+    this.search.on('change', (_event, changeCx) => {
+      this.query = this.search.value();
+      changeCx.notify();
+    });
     watchCatalog(this.sync);
     void ensureCatalog();
   }
@@ -320,9 +370,11 @@ export class RegistryPanel extends View {
       rows.push(div().id(`registry-line-${agent.id}`).child(status.line));
     }
     if ((status.status === 'added' || status.status === 'update-available') && status.runner !== 'binary') {
-      const saved = catalog.programs.find((entry) => entry.label === status.savedName);
+      const saved = catalog.programs.find(
+        (entry) => entry.source === 'saved' && entry.label === status.savedName,
+      );
       if (saved && !saved.installed) {
-        const tool = status.runner === 'npx' ? 'Node.js (`npx`)' : '`uv` (`uvx`)';
+        const tool = status.runner === 'npx' ? 'Node.js (npx)' : 'uv (uvx)';
         rows.push(
           div().id(`registry-hint-${agent.id}`).child(`Install ${tool} to run this agent.`),
         );
@@ -330,24 +382,32 @@ export class RegistryPanel extends View {
     }
     const actions = [];
     if (status.status === 'available' || status.status === 'built-in') {
-      actions.push(
-        new KgButton(`registry-add-${agent.id}`)
-          .label(status.status === 'built-in' ? 'Add anyway' : 'Add')
-          .primary()
-          .on_click((_event, clickCx) => {
-            clickCx.spawn(async () => {
-              try {
-                await addAgent(agent.id);
-              } catch (error) {
-                catalog.error = error instanceof Error ? error.message : String(error);
-                notify();
-              }
-            });
-          }),
-      );
+      if (status.line === null || (status.runner === 'binary' && !binaryOnPath(agent))) {
+        rows.push(
+          div()
+            .id(`registry-binary-${agent.id}`)
+            .child('Binary distribution — install from repository'),
+        );
+      } else {
+        actions.push(
+          new KgButton(`registry-add-${agent.id}`)
+            .label(status.status === 'built-in' ? 'Add anyway' : 'Add')
+            .primary()
+            .on_click((_event, clickCx) => {
+              clickCx.spawn(async () => {
+                try {
+                  await addAgent(agent.id);
+                } catch (error) {
+                  catalog.error = error instanceof Error ? error.message : String(error);
+                  notify();
+                }
+              });
+            }),
+        );
+      }
     }
     if (status.status === 'added' || status.status === 'update-available') {
-      if (status.status === 'update-available') {
+      if (status.status === 'update-available' && status.line !== null) {
         actions.push(
           new KgButton(`registry-update-${agent.id}`)
             .label('Update')
@@ -406,7 +466,7 @@ export class RegistryPanel extends View {
           cx.notify();
         }),
     );
-    const column = v_flex().id('registry').gap_2().p_4();
+    const column = v_flex().id('registry').gap_2().p_4().overflow_y_scroll();
     column.child(
       h_flex()
         .id('registry-toolbar')

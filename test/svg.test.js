@@ -21,6 +21,14 @@ test('only https:// URLs on the registry CDN pass', () => {
   assert.throws(() => validateIconUrl(null), /must be a string/);
 });
 
+test('non-default ports are refused even on the registry host', () => {
+  assert.throws(
+    () => validateIconUrl('https://cdn.agentclientprotocol.com:8443/x.svg'),
+    /host must be/,
+  );
+  assert.equal(validateIconUrl('https://cdn.agentclientprotocol.com:443/x.svg').port, '');
+});
+
 test('a minimal inert SVG passes', () => {
   assert.equal(validateSvgText(GOOD_SVG), GOOD_SVG);
   assert.equal(validateSvgBytes(new TextEncoder().encode(GOOD_SVG)), GOOD_SVG);
@@ -51,6 +59,14 @@ test('active and external-fetch constructs are refused', () => {
   assert.throws(() => validateSvgText(wrap('<rect onclick="go()"/>')), /event attributes/);
   assert.throws(() => validateSvgText(wrap('<rect ONLOAD = "go()"/>')), /event attributes/);
   assert.throws(() => validateSvgText(wrap('<rect onfocus="go()"/>')), /event attributes/);
+});
+
+test('standard svg attributes holding on pass the event check', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+    '<pattern patternContentUnits="userSpaceOnUse">' +
+    '<rect width="32" height="32" fill="currentColor"/></pattern></svg>';
+  assert.equal(validateSvgText(svg), svg);
 });
 
 test('bytes are capped at 64 KiB and must be UTF-8', () => {

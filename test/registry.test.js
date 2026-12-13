@@ -8,6 +8,7 @@ import {
   SAVED_NAME_MAX,
   agentStatus,
   filterAgents,
+  isPlatformBinaryDist,
   parseRegistry,
   quoteArg,
   sanitizeName,
@@ -92,7 +93,13 @@ test('names are sanitized to 40 printable chars', () => {
   assert.equal(sanitizeName(' '), '');
   const long = sanitizeName('x'.repeat(100));
   assert.equal(long.length, 40);
-  assert.throws(() => validateAgent(agent({ name: ' ' })), /empty name/);
+  assert.throws(() => validateAgent(agent({ name: ' ' })), /empty name/);
+});
+
+test('names truncate by scalar value without splitting surrogate pairs', () => {
+  const emojis = sanitizeName('🎉'.repeat(100));
+  assert.equal(Array.from(emojis).length, 40);
+  assert.equal(emojis, '🎉'.repeat(40));
 });
 
 test('npx wins over uvx wins over binary', () => {
@@ -133,12 +140,126 @@ test('quoting keeps one token one token and refuses control bytes', () => {
   assert.equal(quoteArg('@demo/agent'), '@demo/agent');
   assert.equal(quoteArg('a b'), '"a b"');
   assert.equal(quoteArg(''), '""');
-  assert.equal(quoteArg('say "hi"'), '"say \\"hi\\""');
-  assert.equal(quoteArg('back\\slash'), '"back\\\\slash"');
+  // split_program never unescapes, so a double quote means single-quote wrap.
+  assert.equal(quoteArg('say "hi"'), `'say "hi"'`);
+  assert.equal(quoteArg("it's"), `"it's"`);
+  assert.equal(quoteArg('back\\slash'), '"back\\slash"');
   for (const bad of ['a\nb', 'a\rb', 'a\x00b', 'a\x1fb', 'a\x7fb']) {
     assert.throws(() => quoteArg(bad), /control character/);
   }
   assert.throws(() => quoteArg(42), /must be a string/);
+});
+
+// JS mirror of kagan's split_program (crates/domain/src/program.rs): quotes
+// toggle on ' or ", backslash is an ordinary char, and adjacent quoted runs
+// join into one word.
+function splitWords(line) {
+  const words = [];
+  let word = null;
+  let quote = null;
+  for (const ch of line) {
+    if (quote !== null && ch === quote) quote = null;
+    else if (quote === null && (ch === "'" || ch === '"')) {
+      quote = ch;
+      if (word === null) word = '';
+    } else if (quote === null && /\s/u.test(ch)) {
+      if (word !== null) {
+        words.push(word);
+        word = null;
+      }
+    } else {
+      if (word === null) word = '';
+      word += ch;
+    }
+  }
+  if (quote !== null) throw new Error('unfinished quote');
+  if (word !== null) words.push(word);
+  return words;
+}
+
+test('quoted lines round-trip through split_program rules', () => {
+  assert.deepEqual(splitWords('"a b" c'), ['a b', 'c']);
+  assert.deepEqual(splitWords(`'a"b'`), ['a"b']);
+  assert.deepEqual(splitWords('a"b c"d'), ['ab cd']);
+  assert.deepEqual(splitWords('""'), ['']);
+  const samples = [
+    'plain',
+    '@demo/agent',
+    'a b',
+    '',
+    'say "hi"',
+    'say "hi there"',
+    "it's",
+    'back\\slash',
+    'C:\\Program Files\\app',
+    '"',
+    "'",
+    `a"b'c`,
+    '   ',
+    'héllo wörld 🎉',
+    '; rm -rf /',
+    '--flag=value,other',
+  ];
+  for (const sample of samples) {
+    assert.deepEqual(splitWords(quoteArg(sample)), [sample], JSON.stringify(sample));
+  }
+  const argv = ['npx', '-y', '@demo/agent', '--opt', 'say "hi" there', "it's", 'back\\slash'];
+  assert.deepEqual(
+    splitWords(argv.map(quoteArg).join(' ')),
+    argv,
+  );
+});
+
+test('control chars and blank package/cmd are rejected', () => {
+  for (const bad of ['a\x00b', 'a\nb', 'a\x1fb', 'a\x7fb', '   ', '\t']) {
+    assert.throws(
+      () => validateAgent(agent({ distribution: { npx: { package: bad } } })),
+      /bad npx/,
+      JSON.stringify(bad),
+    );
+    assert.throws(
+      () => validateAgent(agent({ distribution: { binary: { cmd: bad } } })),
+      /bad binary/,
+      JSON.stringify(bad),
+    );
+  }
+  assert.doesNotThrow(() =>
+    validateAgent(agent({ distribution: { npx: { package: 'my package' } } })),
+  );
+});
+
+test('platform-keyed binary archives do not fail valid entries', () => {
+  const platformBinary = {
+    'darwin-aarch64': {
+      archive: 'https://example.com/a.tar.gz',
+      cmd: './agent',
+      sha256: 'abc',
+    },
+    'linux-x86_64-musl': {
+      archive: 'https://example.com/b.tar.gz',
+      cmd: './agent',
+      sha256: 'def',
+    },
+  };
+  assert.equal(isPlatformBinaryDist(platformBinary), true);
+  assert.equal(isPlatformBinaryDist({ cmd: 'demo-bin' }), false);
+  assert.equal(isPlatformBinaryDist({}), false);
+  assert.equal(isPlatformBinaryDist({ archive: 'x' }), false);
+  const withNpx = validateAgent(
+    agent({ distribution: { npx: { package: '@demo/agent' }, binary: platformBinary } }),
+  );
+  assert.equal(selectDistribution(withNpx).runner, 'npx');
+  const binaryOnly = validateAgent(agent({ distribution: { binary: platformBinary } }));
+  const picked = selectDistribution(binaryOnly);
+  assert.equal(picked.runner, 'binary');
+  assert.equal(picked.line, null);
+  const flat = validateAgent(agent({ distribution: { binary: { cmd: 'demo-bin', args: ['--acp'] } } }));
+  assert.equal(selectDistribution(flat).line, 'demo-bin --acp');
+  assert.throws(
+    () => validateAgent(agent({ distribution: { binary: { archive: 'x' } } })),
+    /bad binary/,
+  );
+  assert.throws(() => validateAgent(agent({ distribution: { binary: {} } })), /bad binary/);
 });
 
 test('built-in agents are badged, not duplicated', () => {
