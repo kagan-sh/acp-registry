@@ -5,7 +5,7 @@
 
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { ErrorAlert, InputState, KgButton, KgInput, Spinner, Tag } from 'gpui-component';
+import { ErrorAlert, InputState, KgButton, KgInput, Spinner } from 'gpui-component';
 import { log, openPanel, openUrl } from 'kagan/host';
 import { fail, next, reply } from 'kagan/jobs';
 import { list as listPrograms, remove as removeProgram, save as saveProgram } from 'kagan/programs';
@@ -138,7 +138,7 @@ async function loadCatalog(refresh) {
     catalog.agents = agents;
     catalog.skipped = skipped.length;
     catalog.fetchedAt = Date.now();
-    const etag = response.headers.get('etag');
+    const etag = readHeader(response.headers, 'etag');
     catalog.etag = etag ?? undefined;
     await writeCache(fs, dataDir(), {
       fetchedAt: catalog.fetchedAt,
@@ -309,18 +309,50 @@ export default class Plugin extends View {
   }
 }
 
-/** @param {'all' | 'npx' | 'uvx' | 'binary'} runner */
-function runnerTag(runner) {
-  return new Tag().variant('info').child(runner);
+/**
+ * Read a header from either a Fetch Headers object or a plain object map.
+ * @param {any} headers
+ * @param {string} name
+ * @returns {string | null}
+ */
+function readHeader(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') return headers.get(name);
+  const lower = name.toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === lower) {
+      const value = headers[key];
+      return typeof value === 'string' ? value : null;
+    }
+  }
+  return null;
 }
 
 /**
+ * Quiet inline status pill — omitted for plain `available` rows so the list
+ * stays calm and scannable like kagan's native pages.
  * @param {'built-in' | 'added' | 'update-available' | 'available'} status
+ * @param {Record<string, any>} colors
  */
-function statusTag(status) {
-  const variant =
-    status === 'built-in' ? 'success' : status === 'added' ? 'primary' : status === 'update-available' ? 'warning' : 'secondary';
-  return new Tag().variant(variant).child(status);
+function statusPill(status, colors) {
+  if (status === 'available') return null;
+  const label =
+    status === 'built-in' ? 'Built-in' : status === 'added' ? 'Installed' : 'Update available';
+  const color =
+    status === 'added'
+      ? colors.primary
+      : status === 'update-available'
+        ? colors.warning ?? colors.primary
+        : colors.muted_foreground;
+  return div()
+    .px(6)
+    .py(1)
+    .rounded(4)
+    .bg(colors.secondary)
+    .text_size(11)
+    .font_medium()
+    .text_color(color)
+    .child(label);
 }
 
 /**
@@ -339,12 +371,23 @@ function binaryOnPath(agent) {
   );
 }
 
+const FILTERS = /** @type {const} */ ([
+  { id: 'all', label: 'All' },
+  { id: 'installed', label: 'Installed' },
+  { id: 'npx', label: 'npx' },
+  { id: 'uvx', label: 'uvx' },
+  { id: 'binary', label: 'Binary' },
+]);
+
 export class RegistryPanel extends View {
   /** @param {import('gpui-shell').Props | undefined} _props @param {import('gpui-kit').AsyncContext} cx */
   init(_props, cx) {
     this.search = InputState.new('Search agents');
     this.query = '';
-    this.runner = 'all';
+    /** @type {'all' | 'installed' | 'npx' | 'uvx' | 'binary'} */
+    this.filter = 'all';
+    /** @type {Set<string>} */
+    this.busy = new Set();
     this.sync = () => cx.notify();
     this.search.on('change', (_event, changeCx) => {
       this.query = this.search.value();
@@ -354,57 +397,122 @@ export class RegistryPanel extends View {
     void ensureCatalog();
   }
 
-  /** @param {Agent} agent */
-  card(agent) {
+  /**
+   * @param {string} id
+   * @param {() => Promise<unknown>} work
+   * @param {import('gpui-kit').AsyncContext} cx
+   */
+  runRowAction(id, work, cx) {
+    this.busy.add(id);
+    cx.notify();
+    cx.spawn(async () => {
+      try {
+        await work();
+      } catch (error) {
+        catalog.error = error instanceof Error ? error.message : String(error);
+      } finally {
+        this.busy.delete(id);
+        notify();
+      }
+    });
+  }
+
+  /**
+   * @param {Agent} agent
+   * @param {Record<string, any>} colors
+   */
+  row(agent, colors) {
     const status = agentStatus(agent, catalog.programs);
-    const rows = [
-      h_flex()
-        .id(`registry-name-${agent.id}`)
-        .gap_1()
-        .child(div().id(`registry-title-${agent.id}`).child(`${agent.name} ${agent.version}`))
-        .child(runnerTag(status.runner))
-        .child(statusTag(status.status)),
-      div().id(`registry-desc-${agent.id}`).child(agent.description),
-    ];
-    if (status.line) {
-      rows.push(div().id(`registry-line-${agent.id}`).child(status.line));
+    const busy = this.busy.has(agent.id);
+    const pill = statusPill(status.status, colors);
+    const titleRow = h_flex()
+      .id(`registry-name-${agent.id}`)
+      .items_center()
+      .gap(8)
+      .child(
+        div()
+          .id(`registry-title-${agent.id}`)
+          .text_size(14)
+          .font_medium()
+          .text_color(colors.foreground)
+          .child(agent.name),
+      )
+      .child(
+        div()
+          .text_size(11)
+          .text_color(colors.muted_foreground)
+          .child(`v${agent.version} · ${status.runner}`),
+      );
+    if (pill) titleRow.child(pill);
+
+    const left = v_flex()
+      .flex_1()
+      .min_w_0()
+      .gap(4)
+      .child(titleRow);
+
+    if (agent.description) {
+      left.child(
+        div()
+          .id(`registry-desc-${agent.id}`)
+          .text_size(12)
+          .text_color(colors.muted_foreground)
+          .whitespace_normal()
+          .child(agent.description),
+      );
     }
-    if ((status.status === 'added' || status.status === 'update-available') && status.runner !== 'binary') {
+
+    const canAdd =
+      status.line !== null && (status.runner !== 'binary' || binaryOnPath(agent));
+    if (status.line) {
+      left.child(
+        div()
+          .id(`registry-line-${agent.id}`)
+          .text_size(11)
+          .text_color(colors.muted_foreground)
+          .child(status.line),
+      );
+    } else if (status.status === 'available' || status.status === 'built-in') {
+      left.child(
+        div()
+          .id(`registry-binary-${agent.id}`)
+          .text_size(11)
+          .text_color(colors.muted_foreground)
+          .child('Binary distribution — install from repository'),
+      );
+    }
+
+    if (
+      (status.status === 'added' || status.status === 'update-available') &&
+      status.runner !== 'binary'
+    ) {
       const saved = catalog.programs.find(
         (entry) => entry.source === 'saved' && entry.label === status.savedName,
       );
       if (saved && !saved.installed) {
         const tool = status.runner === 'npx' ? 'Node.js (npx)' : 'uv (uvx)';
-        rows.push(
-          div().id(`registry-hint-${agent.id}`).child(`Install ${tool} to run this agent.`),
+        left.child(
+          div()
+            .id(`registry-hint-${agent.id}`)
+            .text_size(11)
+            .text_color(colors.warning ?? colors.primary)
+            .child(`Install ${tool} to run this agent.`),
         );
       }
     }
+
     const actions = [];
-    if (status.status === 'available' || status.status === 'built-in') {
-      if (status.line === null || (status.runner === 'binary' && !binaryOnPath(agent))) {
-        rows.push(
-          div()
-            .id(`registry-binary-${agent.id}`)
-            .child('Binary distribution — install from repository'),
-        );
-      } else {
-        actions.push(
-          new KgButton(`registry-add-${agent.id}`)
-            .label(status.status === 'built-in' ? 'Add anyway' : 'Add')
-            .primary()
-            .on_click((_event, clickCx) => {
-              clickCx.spawn(async () => {
-                try {
-                  await addAgent(agent.id);
-                } catch (error) {
-                  catalog.error = error instanceof Error ? error.message : String(error);
-                  notify();
-                }
-              });
-            }),
-        );
-      }
+    if ((status.status === 'available' || status.status === 'built-in') && canAdd) {
+      actions.push(
+        new KgButton(`registry-add-${agent.id}`)
+          .label(status.status === 'built-in' ? 'Add copy' : 'Add')
+          .secondary()
+          .size('small')
+          .loading(busy)
+          .on_click((_event, clickCx) => {
+            this.runRowAction(agent.id, () => addAgent(agent.id), clickCx);
+          }),
+      );
     }
     if (status.status === 'added' || status.status === 'update-available') {
       if (status.status === 'update-available' && status.line !== null) {
@@ -412,31 +520,21 @@ export class RegistryPanel extends View {
           new KgButton(`registry-update-${agent.id}`)
             .label('Update')
             .primary()
+            .size('small')
+            .loading(busy)
             .on_click((_event, clickCx) => {
-              clickCx.spawn(async () => {
-                try {
-                  await addAgent(agent.id);
-                } catch (error) {
-                  catalog.error = error instanceof Error ? error.message : String(error);
-                  notify();
-                }
-              });
+              this.runRowAction(agent.id, () => addAgent(agent.id), clickCx);
             }),
         );
       }
       actions.push(
         new KgButton(`registry-remove-${agent.id}`)
           .label('Remove')
-          .danger()
+          .ghost()
+          .size('small')
+          .loading(busy)
           .on_click((_event, clickCx) => {
-            clickCx.spawn(async () => {
-              try {
-                await removeAgent(agent.id);
-              } catch (error) {
-                catalog.error = error instanceof Error ? error.message : String(error);
-                notify();
-              }
-            });
+            this.runRowAction(agent.id, () => removeAgent(agent.id), clickCx);
           }),
       );
     }
@@ -444,68 +542,169 @@ export class RegistryPanel extends View {
       const repository = agent.repository;
       actions.push(
         new KgButton(`registry-repo-${agent.id}`)
-          .label('Open repo')
-          .link()
+          .label('Repo')
+          .ghost()
+          .size('small')
           .on_click(() => {
             void openUrl(repository);
           }),
       );
     }
-    rows.push(h_flex().id(`registry-actions-${agent.id}`).gap_1().children(actions));
-    return v_flex().id(`registry-card-${agent.id}`).gap_1().children(rows);
+
+    return h_flex()
+      .id(`registry-card-${agent.id}`)
+      .w_full()
+      .py(12)
+      .gap(16)
+      .items_start()
+      .justify_between()
+      .border_b_1()
+      .border_color(colors.border)
+      .child(left)
+      .child(
+        h_flex()
+          .id(`registry-actions-${agent.id}`)
+          .flex_shrink_0()
+          .items_center()
+          .gap(6)
+          .children(actions),
+      );
   }
 
-  render() {
-    const filters = ['all', 'npx', 'uvx', 'binary'].map((runner) =>
-      new KgButton(`registry-filter-${runner}`)
-        .label(runner)
+  /** @param {import('gpui-kit').AsyncContext} cx */
+  render(cx) {
+    const colors = cx.theme().colors;
+    let installedCount = 0;
+    for (const agent of catalog.agents) {
+      const st = agentStatus(agent, catalog.programs).status;
+      if (st === 'added' || st === 'update-available' || st === 'built-in') installedCount += 1;
+    }
+
+    const visible = filterAgents(catalog.agents, this.query).filter((agent) => {
+      if (this.filter === 'all') return true;
+      if (this.filter === 'installed') {
+        const st = agentStatus(agent, catalog.programs).status;
+        return st === 'added' || st === 'update-available' || st === 'built-in';
+      }
+      return selectDistribution(agent).runner === this.filter;
+    });
+
+    const summary =
+      catalog.agents.length === 0
+        ? 'Agent Client Protocol catalog'
+        : this.query.trim() || this.filter !== 'all'
+          ? `Showing ${visible.length} of ${catalog.agents.length} agents`
+          : `${catalog.agents.length} agents · ${installedCount} installed`;
+
+    const filters = FILTERS.map((entry) =>
+      new KgButton(`registry-filter-${entry.id}`)
+        .label(entry.label)
         .ghost()
-        .selected(this.runner === runner)
-        .on_click((_event, cx) => {
-          this.runner = /** @type {'all' | 'npx' | 'uvx' | 'binary'} */ (runner);
-          cx.notify();
+        .size('small')
+        .selected(this.filter === entry.id)
+        .on_click((_event, clickCx) => {
+          this.filter = entry.id;
+          clickCx.notify();
         }),
     );
-    const column = v_flex().id('registry').gap_2().p_4().overflow_y_scroll();
-    column.child(
-      h_flex()
-        .id('registry-toolbar')
-        .gap_1()
-        .child(new KgInput(this.search).aria_label('Search agents'))
-        .child(
-          new KgButton('registry-refresh')
-            .label('Refresh')
-            .ghost()
-            .loading(catalog.loading)
-            .on_click((_event, cx) => {
-              cx.spawn(() => ensureCatalog({ refresh: true }));
-            }),
-        ),
-    );
-    column.child(h_flex().id('registry-filters').gap_1().children(filters));
+
+    const inner = v_flex()
+      .w_full()
+      .max_w(760)
+      .gap(12)
+      .child(
+        h_flex()
+          .id('registry-header')
+          .w_full()
+          .items_center()
+          .justify_between()
+          .gap(12)
+          .child(
+            v_flex()
+              .gap(2)
+              .child(
+                div()
+                  .text_size(18)
+                  .font_semibold()
+                  .text_color(colors.foreground)
+                  .child('ACP Registry'),
+              )
+              .child(
+                div()
+                  .text_size(12)
+                  .text_color(colors.muted_foreground)
+                  .child(summary),
+              ),
+          )
+          .child(
+            new KgButton('registry-refresh')
+              .label('Refresh')
+              .ghost()
+              .size('small')
+              .loading(catalog.loading)
+              .on_click((_event, clickCx) => {
+                clickCx.spawn(() => ensureCatalog({ refresh: true }));
+              }),
+          ),
+      )
+      .child(
+        div()
+          .id('registry-toolbar')
+          .w_full()
+          .child(new KgInput(this.search).aria_label('Search agents')),
+      )
+      .child(
+        h_flex()
+          .id('registry-filters')
+          .w_full()
+          .items_center()
+          .gap(4)
+          .pb(4)
+          .border_b_1()
+          .border_color(colors.border)
+          .children(filters),
+      );
+
     if (catalog.loading && catalog.agents.length === 0) {
-      return column.child(new Spinner()).child(div().child('Loading agents…'));
-    }
-    if (catalog.error && catalog.agents.length === 0) {
-      return column.child(
+      inner.child(
+        h_flex()
+          .py(24)
+          .items_center()
+          .gap(8)
+          .child(new Spinner())
+          .child(div().text_size(13).text_color(colors.muted_foreground).child('Loading agents…')),
+      );
+    } else if (catalog.error && catalog.agents.length === 0) {
+      inner.child(
         new ErrorAlert('registry-error', catalog.error).title('Registry unavailable'),
       );
-    }
-    const visible = filterAgents(catalog.agents, this.query).filter((agent) => {
-      if (this.runner === 'all') return true;
-      return selectDistribution(agent).runner === this.runner;
-    });
-    // Render reads the in-memory catalog only; every row is plain data.
-    /** @type {any[]} */
-    const kids = [];
-    if (catalog.error) {
-      kids.push(new ErrorAlert('registry-stale', catalog.error).title('Showing cached list'));
-    }
-    if (visible.length === 0) {
-      kids.push(div().id('registry-empty').child('No agents match.'));
     } else {
-      for (const agent of visible) kids.push(this.card(agent));
+      if (catalog.error) {
+        inner.child(new ErrorAlert('registry-stale', catalog.error).title('Showing cached list'));
+      }
+      if (visible.length === 0) {
+        inner.child(
+          div()
+            .id('registry-empty')
+            .py(24)
+            .text_size(13)
+            .text_color(colors.muted_foreground)
+            .child('No agents match your filter.'),
+        );
+      } else {
+        const list = v_flex().id('registry-list').w_full();
+        for (const agent of visible) list.child(this.row(agent, colors));
+        inner.child(list);
+      }
     }
-    return column.children(kids);
+
+    return v_flex()
+      .id('registry')
+      .size_full()
+      .overflow_y_scroll()
+      .items_center()
+      .px(24)
+      .py(20)
+      .child(inner);
   }
 }

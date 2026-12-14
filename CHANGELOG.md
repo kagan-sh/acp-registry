@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fix `cannot read property 'get' of undefined` on live registry fetches when `response.headers` is a plain object.
+- Redesign the ACP Registry page to match kagan's native page layout: centered 760px column, calm header with installed counts, `Installed` filter chip, hairline-separated horizontal agent rows with quiet typography, right-aligned secondary/ghost actions with per-row loading state, and status pills only for installed/built-in/updateable agents.
+
 ## 0.1.0
 
 - Initial release for kagan `>=0.24.0`.

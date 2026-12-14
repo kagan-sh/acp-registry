@@ -1,7 +1,7 @@
 {
   "id": "dev.kagan.acp-registry",
   "name": "ACP Registry",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kagan": ">=0.24.0",
   "entry": "main.js",
   "icon": "icon.svg",
