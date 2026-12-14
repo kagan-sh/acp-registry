@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+### Fixed
+- Use `InputState(...)` and `new Input(...)` from `gpui-component` so the search bar renders cleanly instead of showing `Failed to render KgInput`.
+
 ## 0.1.1
 
 - Fix `cannot read property 'get' of undefined` on live registry fetches when `response.headers` is a plain object.

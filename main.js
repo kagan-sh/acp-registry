@@ -5,7 +5,7 @@
 
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { ErrorAlert, InputState, KgButton, KgInput, Spinner } from 'gpui-component';
+import { ErrorAlert, Input, InputState, KgButton, Spinner } from 'gpui-component';
 import { log, openPanel, openUrl } from 'kagan/host';
 import { fail, next, reply } from 'kagan/jobs';
 import { list as listPrograms, remove as removeProgram, save as saveProgram } from 'kagan/programs';
@@ -382,17 +382,13 @@ const FILTERS = /** @type {const} */ ([
 export class RegistryPanel extends View {
   /** @param {import('gpui-shell').Props | undefined} _props @param {import('gpui-kit').AsyncContext} cx */
   init(_props, cx) {
-    this.search = InputState.new('Search agents');
+    this.search = InputState('Search agents');
     this.query = '';
     /** @type {'all' | 'installed' | 'npx' | 'uvx' | 'binary'} */
     this.filter = 'all';
     /** @type {Set<string>} */
     this.busy = new Set();
     this.sync = () => cx.notify();
-    this.search.on('change', (_event, changeCx) => {
-      this.query = this.search.value();
-      changeCx.notify();
-    });
     watchCatalog(this.sync);
     void ensureCatalog();
   }
@@ -651,7 +647,15 @@ export class RegistryPanel extends View {
         div()
           .id('registry-toolbar')
           .w_full()
-          .child(new KgInput(this.search).aria_label('Search agents')),
+          .child(
+            new Input(this.search)
+              .aria_label('Search agents')
+              .w_full()
+              .on_change((_event, changeCx) => {
+                this.query = this.search.value();
+                changeCx.notify();
+              }),
+          ),
       )
       .child(
         h_flex()
