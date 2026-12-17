@@ -1,8 +1,8 @@
 {
   "id": "dev.kagan.acp-registry",
   "name": "ACP Registry",
-  "version": "0.1.2",
-  "kagan": ">=0.24.0",
+  "version": "0.2.0",
+  "kagan": ">=0.27.0",
   "entry": "main.js",
   "icon": "icon.svg",
   "powers": {
@@ -28,7 +28,7 @@
   ],
   "ui": {
     "panels": [
-      { "id": "registry", "title": "ACP Registry", "view": "RegistryPanel", "placement": "center" }
+      { "id": "registry", "title": "ACP Registry", "web": "ui/index.html", "placement": "center" }
     ]
   }
 }

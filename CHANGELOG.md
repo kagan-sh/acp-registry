@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 (2026-12-17)
+
+- Runs as a web plugin for kagan 0.27.0: the ACP Registry page is an HTML page in the center, themed from the Workbench, keyboard reachable, and driven by `kg ui`.
+- The entry uses kagan's ES module job loop (`kagan/jobs`) with no native UI imports.
+- Commands, CLI (`kg acp-registry list|add|remove`), caching, icon validation and program save/remove behaviour stay the same.
+
 ## 0.1.2
 
 ### Fixed
