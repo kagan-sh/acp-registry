@@ -13,7 +13,7 @@
     "openUrl": true
   },
   "commands": [
-    { "id": "open", "title": "ACP Registry: Browse agents", "when": "always" },
+    { "id": "open", "title": "ACP Registry: Browse agents", "icon": "icon.svg", "when": "always" },
     { "id": "refresh", "title": "ACP Registry: Refresh agent list", "when": "always" }
   ],
   "cli": [
@@ -28,7 +28,7 @@
   ],
   "ui": {
     "panels": [
-      { "id": "registry", "title": "ACP Registry", "web": "ui/index.html", "placement": "center" }
+      { "id": "registry", "title": "ACP Registry", "web": "ui/index.html", "placement": "center", "icon": "icon.svg" }
     ]
   }
 }
