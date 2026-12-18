@@ -70,6 +70,18 @@ test('a search or filter says how many agents remain', () => {
   );
 });
 
+test('an empty catalog is explained separately from a filter with no matches', () => {
+  assert.equal(viewModel({}).empty, 'No agents in the catalog yet. Refresh to try again.');
+  assert.equal(
+    viewModel({ agents: [agent()], query: 'nothing-like-this' }).empty,
+    'No agents match your filter.',
+  );
+  assert.equal(
+    viewModel({ agents: [agent()], filter: 'binary' }).empty,
+    'No agents match your filter.',
+  );
+});
+
 test('the installed filter shows built-in, added and updateable agents only', () => {
   const agents = [
     agent({ id: 'builtin', name: 'Built In' }),
@@ -104,9 +116,15 @@ test('rows carry status pills and the actions for each state', () => {
   assert.equal(available.line, 'npx -y @demo/agent --acp');
   assert.equal(available.showAdd, true);
   assert.equal(available.addLabel, 'Add');
+  assert.equal(available.addName, 'Add Demo Agent');
+  assert.equal(available.updateLabel, 'Update');
+  assert.equal(available.updateName, 'Update Demo Agent');
+  assert.equal(available.removeLabel, 'Remove');
+  assert.equal(available.removeName, 'Remove Demo Agent');
   assert.equal(available.showUpdate, false);
   assert.equal(available.showRemove, false);
   assert.equal(available.repository, 'https://example.com/demo');
+  assert.equal(available.repoName, 'Open Demo Agent repository');
 
   const builtIn = viewModel({
     agents: [agent({ id: 'builtin', name: 'Built In' })],
@@ -116,6 +134,7 @@ test('rows carry status pills and the actions for each state', () => {
   assert.deepEqual(builtIn.pill, { label: 'Built-in' });
   assert.equal(builtIn.showAdd, true);
   assert.equal(builtIn.addLabel, 'Add copy');
+  assert.equal(builtIn.addName, 'Add a copy of Built In');
 
   const added = viewModel({ agents: [agent()], programs: [saved()] }).rows[0];
   assert.equal(added.status, 'added');
@@ -133,8 +152,34 @@ test('rows carry status pills and the actions for each state', () => {
   assert.equal(update.showUpdate, true);
   assert.equal(update.showRemove, true);
 
-  const busy = viewModel({ agents: [agent()], programs: [], busy: [agent().id] }).rows[0];
-  assert.equal(busy.busy, true);
+  const adding = viewModel({
+    agents: [agent()],
+    programs: [],
+    busy: { [agent().id]: 'add' },
+  }).rows[0];
+  assert.equal(adding.busy, true);
+  assert.equal(adding.addLabel, 'Adding…');
+  assert.equal(adding.addName, 'Adding Demo Agent');
+
+  const updating = viewModel({
+    agents: [agent()],
+    programs: [saved({ command: 'npx -y @demo/agent --old' })],
+    busy: { [agent().id]: 'add' },
+  }).rows[0];
+  assert.equal(updating.busy, true);
+  assert.equal(updating.updateLabel, 'Updating…');
+  assert.equal(updating.updateName, 'Updating Demo Agent');
+  assert.equal(updating.removeLabel, 'Remove');
+  assert.equal(updating.removeName, 'Remove Demo Agent');
+
+  const removing = viewModel({
+    agents: [agent()],
+    programs: [saved()],
+    busy: { [agent().id]: 'remove' },
+  }).rows[0];
+  assert.equal(removing.busy, true);
+  assert.equal(removing.removeLabel, 'Removing…');
+  assert.equal(removing.removeName, 'Removing Demo Agent');
 });
 
 test('a saved runner that is not installed says what to install', () => {

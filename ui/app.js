@@ -11,10 +11,10 @@ import { FILTERS, viewModel } from '../lib/view.js';
 /** @typedef {import('../lib/view.js').RowModel} RowModel */
 /** @typedef {import('../lib/view.js').ViewModel} ViewModel */
 /** @typedef {{ rev: number, agents: Agent[], programs: ProgramEntry[],
- *   loading: boolean, error: string, busy: string[] }} State */
+ *   loading: boolean, error: string, busy: Record<string, string> }} State */
 
 /** @type {State} */
-let state = { rev: -1, agents: [], programs: [], loading: true, error: '', busy: [] };
+let state = { rev: -1, agents: [], programs: [], loading: true, error: '', busy: {} };
 /** @type {string} */
 let query = '';
 /** @type {FilterId} */
@@ -84,7 +84,9 @@ function isState(value) {
     typeof candidate.rev === 'number' &&
     Array.isArray(candidate.agents) &&
     Array.isArray(candidate.programs) &&
-    Array.isArray(candidate.busy) &&
+    typeof candidate.busy === 'object' &&
+    candidate.busy !== null &&
+    !Array.isArray(candidate.busy) &&
     typeof candidate.loading === 'boolean' &&
     typeof candidate.error === 'string'
   );
@@ -129,10 +131,9 @@ function renderNotices(model) {
     alerts.push(['loading']);
   } else if (state.error && state.agents.length === 0) {
     alerts.push(['registry-error', 'Registry unavailable', state.error]);
-  } else if (state.error) {
-    alerts.push(['registry-stale', 'Showing cached list', state.error]);
-  } else if (state.agents.length > 0 && model.rows.length === 0) {
-    alerts.push(['empty']);
+  } else {
+    if (state.error) alerts.push(['registry-stale', 'Showing cached list', state.error]);
+    if (model.rows.length === 0) alerts.push(['empty', model.empty]);
   }
   const key = JSON.stringify(alerts);
   if (key === renderedNotices) return;
@@ -146,7 +147,7 @@ function renderNotices(model) {
       row.append(status);
       nodes.push(row);
     } else if (item[0] === 'empty') {
-      const empty = el('div', 'kagan-empty', 'No agents match your filter.');
+      const empty = el('div', 'kagan-empty', item[1] ?? '');
       empty.id = 'registry-empty';
       nodes.push(empty);
     } else {
@@ -163,16 +164,18 @@ function renderNotices(model) {
 /**
  * @param {string} id
  * @param {string} label
+ * @param {string} name
  * @param {string} className
  * @param {boolean} busy
  * @param {() => void} onClick
  */
-function actionButton(id, label, className, busy, onClick) {
+function actionButton(id, label, name, className, busy, onClick) {
   const node = document.createElement('button');
   node.type = 'button';
   node.id = id;
   node.className = `kagan-button ${className}`.trim();
   node.textContent = label;
+  node.setAttribute('aria-label', name);
   node.dataset.focusKey = id;
   node.disabled = busy;
   if (busy) node.setAttribute('aria-busy', 'true');
@@ -221,6 +224,7 @@ function rowNode(row) {
       actionButton(
         `registry-add-${row.id}`,
         row.addLabel,
+        row.addName,
         '',
         row.busy,
         () => send({ type: 'add', id: row.id }),
@@ -231,7 +235,8 @@ function rowNode(row) {
     actions.append(
       actionButton(
         `registry-update-${row.id}`,
-        'Update',
+        row.updateLabel,
+        row.updateName,
         'primary',
         row.busy,
         () => send({ type: 'add', id: row.id }),
@@ -242,7 +247,8 @@ function rowNode(row) {
     actions.append(
       actionButton(
         `registry-remove-${row.id}`,
-        'Remove',
+        row.removeLabel,
+        row.removeName,
         'ghost',
         row.busy,
         () => send({ type: 'remove', id: row.id }),
@@ -252,7 +258,7 @@ function rowNode(row) {
   if (row.repository) {
     const url = row.repository;
     actions.append(
-      actionButton(`registry-repo-${row.id}`, 'Repo', 'ghost', false, () => {
+      actionButton(`registry-repo-${row.id}`, 'Repo', row.repoName, 'ghost', false, () => {
         send({ type: 'openUrl', url });
       }),
     );

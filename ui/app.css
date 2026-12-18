@@ -107,6 +107,10 @@ h1 {
   opacity: 0.6;
 }
 
+.registry input::placeholder {
+  color: var(--muted);
+}
+
 .notices {
   display: flex;
   flex-direction: column;

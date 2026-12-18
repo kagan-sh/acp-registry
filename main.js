@@ -21,6 +21,7 @@ import { iconRel, isFresh, readCache, writeCache, writeIcon } from './lib/store.
 const PANEL = 'registry';
 const fs = { mkdir, readFile, writeFile };
 const dataDir = () => /** @type {{ dataDir?: string }} */ (proc).dataDir ?? '';
+const errorText = (error) => (error instanceof Error ? error.message : String(error));
 
 /**
  * Shared in-memory catalog. Page jobs and commands replace it, then poke the
@@ -42,8 +43,8 @@ const catalog = {
   error: '',
 };
 
-/** Agents with a row action in flight. @type {Set<string>} */
-const busy = new Set();
+/** Agents with a row action in flight, mapped to the action. @type {Map<string, 'add' | 'remove'>} */
+const busy = new Map();
 
 /** Bumped on every notify so the page can ignore a stale state reply. */
 let revision = 0;
@@ -57,16 +58,17 @@ function pageState() {
     programs: catalog.programs,
     loading: catalog.loading,
     error: catalog.error,
-    busy: [...busy],
+    busy: Object.fromEntries(busy),
   };
 }
 
 function notify() {
   revision += 1;
+  const failed = (error) => log('error', `could not update the page: ${errorText(error)}`);
   try {
-    void post(PANEL, pageState()).catch(() => {});
+    void post(PANEL, pageState()).catch(failed);
   } catch (error) {
-    log('error', error instanceof Error ? error.message : String(error));
+    failed(error);
   }
 }
 
@@ -152,7 +154,7 @@ async function loadCatalog(refresh) {
     });
     if (skipped.length > 0) log('warn', `skipped ${skipped.length} malformed registry entries`);
   } catch (error) {
-    catalog.error = error instanceof Error ? error.message : String(error);
+    catalog.error = errorText(error);
     if (catalog.agents.length === 0) log('error', catalog.error);
   } finally {
     catalog.loading = false;
@@ -182,7 +184,7 @@ export async function addAgent(id) {
       await writeIcon(fs, dataDir(), agent.id, svg);
       icon = iconRel(agent.id);
     } catch (error) {
-      log('warn', `icon for ${id} skipped: ${error instanceof Error ? error.message : error}`);
+      log('warn', `icon for ${id} skipped: ${errorText(error)}`);
     }
   }
   if (icon) {
@@ -256,8 +258,7 @@ async function handleCli(job) {
     try {
       return { exitCode: 0, stdout: `${await addAgent(argv[0])}\n`, stderr: '' };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return { exitCode: 1, stdout: '', stderr: `${message}\n` };
+      return { exitCode: 1, stdout: '', stderr: `${errorText(error)}\n` };
     }
   }
   if (job.command === 'remove') {
@@ -268,8 +269,7 @@ async function handleCli(job) {
     try {
       return { exitCode: 0, stdout: `${await removeAgent(argv[0])}\n`, stderr: '' };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return { exitCode: 1, stdout: '', stderr: `${message}\n` };
+      return { exitCode: 1, stdout: '', stderr: `${errorText(error)}\n` };
     }
   }
   return { exitCode: 2, stdout: '', stderr: `unknown command ${job.command}\n` };
@@ -277,16 +277,17 @@ async function handleCli(job) {
 
 /**
  * @param {string} id
+ * @param {'add' | 'remove'} action
  * @param {() => Promise<unknown>} work
  */
-function runRowAction(id, work) {
-  busy.add(id);
+function runRowAction(id, action, work) {
+  busy.set(id, action);
   notify();
   void (async () => {
     try {
       await work();
     } catch (error) {
-      catalog.error = error instanceof Error ? error.message : String(error);
+      catalog.error = errorText(error);
     } finally {
       busy.delete(id);
       notify();
@@ -310,8 +311,8 @@ async function handlePage(raw) {
   if (request.type === 'add' || request.type === 'remove') {
     const id = typeof request.id === 'string' ? request.id : '';
     if (!id) throw new Error(`${request.type} needs an agent id`);
-    if (request.type === 'add') runRowAction(id, () => addAgent(id));
-    else runRowAction(id, () => removeAgent(id));
+    if (request.type === 'add') runRowAction(id, 'add', () => addAgent(id));
+    else runRowAction(id, 'remove', () => removeAgent(id));
     return null;
   }
   if (request.type === 'openUrl') {
@@ -362,7 +363,7 @@ for (;;) {
   handle(job).then(
     (value) => reply(job.id, value === undefined ? null : value),
     (error) => {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       log('error', message);
       fail(job.id, message);
     },

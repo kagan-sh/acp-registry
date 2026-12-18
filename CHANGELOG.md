@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 (2026-12-18)
+
+- An empty catalog now says so and suggests refreshing, instead of showing a blank list; a filter with no matches keeps its own message.
+- Row action names include the agent name, so Add, Update, Remove and Repo are clear one by one.
+- A row action in flight visibly says Adding…, Updating… or Removing… while its buttons wait.
+- The search placeholder uses the theme's muted colour so it reads clearly in both modes.
+- A failed page update is written to the plugin log instead of being dropped.
+
 ## 0.2.0 (2026-12-17)
 
 - Runs as a web plugin for kagan 0.27.0: the ACP Registry page is an HTML page in the center, themed from the Workbench, keyboard reachable, and driven by `kg ui`.
