@@ -21,6 +21,8 @@ Run this command:
 kg plugin install kagan-sh/acp-registry
 ```
 
+This version needs kagan 0.27.0 or later.
+
 Approve these powers:
 
 | Power | Why |

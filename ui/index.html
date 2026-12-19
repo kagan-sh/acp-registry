@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ACP Registry</title>
+    <link id="kagan-theme" rel="stylesheet" href="/__kagan/theme.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main id="registry" class="registry">
+      <div class="inner">
+        <header id="registry-header" class="header">
+          <div class="heading">
+            <h1>ACP Registry</h1>
+            <div id="registry-summary" class="summary">Agent Client Protocol catalog</div>
+          </div>
+          <button id="registry-refresh" class="kagan-button" type="button">Refresh</button>
+        </header>
+        <div id="registry-toolbar" class="toolbar">
+          <input
+            id="registry-search"
+            class="kagan-field"
+            type="search"
+            placeholder="Search agents"
+            aria-label="Search agents"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <div id="registry-filters" class="filters" role="group" aria-label="Filter agents"></div>
+        <div id="registry-notices" class="notices"></div>
+        <div id="registry-list" class="list"></div>
+      </div>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

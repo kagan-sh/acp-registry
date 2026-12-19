@@ -1,0 +1,254 @@
+html,
+body {
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.registry {
+  box-sizing: border-box;
+  height: 100vh;
+  overflow-y: auto;
+  padding: var(--space-lg) var(--space-lg);
+}
+
+.registry *,
+.registry *::before,
+.registry *::after {
+  box-sizing: border-box;
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  gap: var(--space-md);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.summary {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.toolbar {
+  display: flex;
+  width: 100%;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-xs);
+  border-bottom: 1px solid var(--line);
+}
+
+.kagan-button.filter {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.kagan-button.filter:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.kagan-button.filter[aria-pressed="true"] {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.kagan-button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.kagan-button.ghost:hover {
+  background: var(--hover);
+}
+
+.kagan-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.kagan-button[aria-busy="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.registry input::placeholder {
+  color: var(--muted);
+}
+
+.notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.notice-title {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.notice-body {
+  font-size: var(--text-small);
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice.error {
+  border-color: var(--failed);
+}
+
+.notice.error .notice-title {
+  color: var(--failed);
+}
+
+.loading-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.agent-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.agent-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.agent-name {
+  font-size: var(--text-body);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.pill {
+  height: auto;
+  padding: 2px 6px;
+  line-height: 1.4;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  background: var(--raised);
+  border-radius: var(--radius-xs);
+}
+
+.pill.pill-built-in {
+  color: var(--muted);
+}
+
+.pill.pill-added {
+  color: var(--accent);
+}
+
+.pill.pill-update-available {
+  color: var(--needs);
+}
+
+.description,
+.line {
+  font-size: var(--text-caption);
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.command {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+}
+
+.hint {
+  font-size: var(--text-caption);
+  color: var(--needs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  max-width: 50%;
+}
+
+.kagan-empty {
+  padding: var(--space-xxl) 0;
+}
